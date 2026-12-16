@@ -96,7 +96,7 @@
     <div class="layers">
       <label class="tog"><input type="checkbox" id="showAll"> Show every camera's field of view</label>
       <label class="tog"><input type="checkbox" id="showPts" checked> Show camera locations</label>
-      <label class="tog"><input type="checkbox" id="sat"> Satellite basemap</label>
+      <label class="tog" id="satRow"><input type="checkbox" id="sat"> Satellite basemap</label>
     </div>
 
     <div class="about">
@@ -110,7 +110,7 @@
 
     <div class="credits">
       <p id="arcgisCredit" hidden></p>
-      <p>Routes: OSRM via FOSSGIS (routing.openstreetmap.de), © OpenStreetMap contributors. Address search: Nominatim. Basemap: Esri.</p>
+      <p>Routes: OSRM via FOSSGIS (routing.openstreetmap.de), © OpenStreetMap contributors. Address search: Nominatim. Map data © OpenStreetMap contributors.</p>
     </div>
   </aside>
   <div id="map"></div>
@@ -122,7 +122,11 @@
 <script>
 (function () {
   // To credit the ArcGIS map, paste its share link between the quotes below.
-  var ARCGIS_URL = '';
+  var ARCGIS_URL = 'https://www.arcgis.com/home/item.html?id=efe50a5682b84d3088842b5f9669c1ee';
+
+  // Background map: 'osm' (OpenStreetMap) or 'esri'. Esri needs a free API key pasted below.
+  var BASEMAP = 'osm';
+  var ESRI_KEY = '';
 
   if (ARCGIS_URL) {
     var c = document.getElementById('arcgisCredit');
@@ -145,11 +149,19 @@
   L.Icon.Default.prototype.options.imagePath = './';
 
   var map = L.map('map').setView([39.9985, -83.0130], 15);
-  var esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
-  var street = L.tileLayer(esri + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
-    maxZoom: 19, attribution: 'Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors' }).addTo(map);
-  var sat = L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    maxZoom: 19, attribution: 'Tiles © Esri — Esri, Maxar, Earthstar Geographics' });
+  var street, sat = null;
+  if (BASEMAP === 'esri' && ESRI_KEY) {
+    var tok = '?token=' + encodeURIComponent(ESRI_KEY);
+    street = L.tileLayer('https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/streets/static/tile/{z}/{y}/{x}' + tok, {
+      maxZoom: 19, attribution: 'Powered by <a href="https://www.esri.com">Esri</a> | Esri, TomTom, Garmin, © OpenStreetMap contributors' });
+    sat = L.tileLayer('https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' + tok, {
+      maxZoom: 19, attribution: 'Powered by <a href="https://www.esri.com">Esri</a> | Esri, Maxar, Earthstar Geographics' });
+  } else {
+    street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' });
+  }
+  street.addTo(map);
+  if (!sat) document.getElementById('satRow').hidden = true;
 
   var feats = window.COVERAGE.features;
   feats.forEach(function (f) { f.bbox = turf.bbox(f); });
@@ -320,6 +332,7 @@
   document.getElementById('showAll').onchange = function (e) { e.target.checked ? allLayer.addTo(map) : map.removeLayer(allLayer); ptsLayer.bringToFront(); };
   document.getElementById('showPts').onchange = function (e) { e.target.checked ? ptsLayer.addTo(map) : map.removeLayer(ptsLayer); };
   document.getElementById('sat').onchange = function (e) {
+    if (!sat) return;
     if (e.target.checked) { map.removeLayer(street); sat.addTo(map); } else { map.removeLayer(sat); street.addTo(map); }
   };
 
