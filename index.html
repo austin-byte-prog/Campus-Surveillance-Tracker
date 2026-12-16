@@ -215,7 +215,7 @@
   }
 
   function clearAll() {
-    reqId++; start = end = null; path = []; routeLine = null;
+    reqId++; clearTimeout(timer); start = end = null; path = []; routeLine = null; snapLayer = null;
     routeLayer.clearLayers(); hitLayer.clearLayers();
     document.getElementById('results').hidden = true; status('');
   }
@@ -246,29 +246,59 @@
     } else { status(path.length + ' point' + (path.length === 1 ? '' : 's') + '. Keep clicking, then press Finish path.'); }
   }
 
+  var lastSent = 0, timer = null, snapLayer = null;
   function route() {
     if (!start || !end) return;
-    var a = start.getLatLng(), b = end.getLatLng(), id = ++reqId;
+    var id = ++reqId;
     status('Finding a route…');
+    // The free routing service allows about one request per second, so space requests out
+    // and only send the most recent one.
+    clearTimeout(timer);
+    var wait = Math.max(0, lastSent + 1100 - Date.now());
+    timer = setTimeout(function () { sendRoute(id); }, wait);
+  }
+
+  function sendRoute(id) {
+    if (id !== reqId || !start || !end) return;
+    lastSent = Date.now();
+    var a = start.getLatLng(), b = end.getLatLng();
     var url = 'https://routing.openstreetmap.de/' + ROUTER[mode] + '/route/v1/driving/' +
       a.lng.toFixed(6) + ',' + a.lat.toFixed(6) + ';' + b.lng.toFixed(6) + ',' + b.lat.toFixed(6) +
       '?overview=full&geometries=geojson';
-    fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    fetch(url).then(function (r) {
+        if (r.status === 429) throw new Error('busy');
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json().catch(function () { throw new Error('busy'); });
+      })
       .then(function (j) {
         if (id !== reqId) return;
         if (!j.routes || !j.routes.length) throw new Error('no route');
         if (routeLine) routeLayer.removeLayer(routeLine);
+        if (snapLayer) routeLayer.removeLayer(snapLayer);
         var geo = j.routes[0].geometry;
         routeLine = L.geoJSON(geo, { style: { color: '#000', weight: 5, opacity: 0.85 }, interactive: false }).addTo(routeLayer);
+        // Dashed connector from each pin to where the route actually starts/ends (not counted)
+        snapLayer = L.layerGroup().addTo(routeLayer);
+        (j.waypoints || []).forEach(function (w, i) {
+          var pinLL = i === 0 ? a : b, snapLL = L.latLng(w.location[1], w.location[0]);
+          if (pinLL.distanceTo(snapLL) > 12) {
+            L.polyline([pinLL, snapLL], { color: '#555', weight: 2, dashArray: '4 6', interactive: false }).addTo(snapLayer);
+          }
+        });
         count(turf.lineString(geo.coordinates), j.routes[0].distance);
       })
-      .catch(function () {
+      .catch(function (e) {
         if (id !== reqId) return;
-        status('The routing service didn\'t answer. Try again, or use Draw to trace the path yourself.', true);
+        if (e && e.message === 'busy') {
+          status('The free routing service is busy or asked us to slow down. Wait about 30 seconds and try again, or use Draw.', true);
+        } else {
+          status('The routing service didn\'t answer. Try again, or use Draw to trace the path yourself.', true);
+        }
       });
   }
 
   function count(line, meters) {
+    window._lastLine = line.geometry.coordinates;
     hitLayer.clearLayers();
     var lb = turf.bbox(line), hits = [];
     feats.forEach(function (f) {
@@ -338,6 +368,7 @@
 
   setMode('foot');
   window._count = count;
+  window._place = clickMap;
 })();
 </script>
 </body>
